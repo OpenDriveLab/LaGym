@@ -1,0 +1,1 @@
+"""Frozen DINO observation encoding."""

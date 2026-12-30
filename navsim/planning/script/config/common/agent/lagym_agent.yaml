@@ -1,0 +1,167 @@
+_target_: navsim.agents.lagym.lagym_agent.LaGymClosedLoopAgent
+_convert_: all
+
+config:
+  _target_: navsim.agents.lagym.lagym_config.LaGymSystemConfig
+  _convert_: all
+  task: planning
+
+  data:
+    _target_: navsim.agents.lagym.lagym_config.LaGymDataConfig
+    trajectory_sampling:
+      _target_: nuplan.planning.simulation.trajectory.trajectory_sampling.TrajectorySampling
+      time_horizon: 4
+      interval_length: 0.5
+    image_size: [224, 448]
+    cameras: [cam_l0, cam_f0, cam_r0]
+    front_camera: cam_f0
+    context_frames: 4
+
+  encoder:
+    _target_: navsim.agents.lagym.lagym_config.LaGymEncoderConfig
+    dino_version: dino2
+
+  world_model:
+    _target_: navsim.agents.lagym.lagym_config.WorldModelAdapterConfig
+    checkpoint_path: ""
+    freeze: true
+    detach_between_rollout_steps: false
+    dino:
+      _target_: navsim.agents.lagym.world_model.model.DinoWorldModelConfig
+      num_state_streams: 3  # One stream per camera.
+
+  world_model_training:
+    _target_: navsim.agents.lagym.lagym_config.WorldModelTrainingConfig
+
+  reward:
+    _target_: navsim.agents.lagym.lagym_config.RewardTrainingConfig
+    enabled: false
+    checkpoint_path: ""
+    model:
+      _target_: navsim.agents.lagym.reward.model.DinoRewardModelConfig
+      transition:
+        _target_: navsim.agents.lagym.reward.transition.TransitionRewardModelConfig
+      state_decoder:
+        _target_: navsim.agents.lagym.reward.spatial_readout.DinoRewardStateDecoderConfig
+        # The geometry encoder and transition model share this BEV grid.
+        geometry_encoder_type: lift_splat
+        state_height: 16
+        state_width: 32
+    beta_bev_semantic: 0.0
+    bev_semantic_predicted_mix: 0.5
+    bev_uncovered_weight: 0.25
+
+  planning:
+    _target_: navsim.agents.lagym.planning.config.PlanningConfig
+    mode: closed_loop
+    chunk_poses: 4
+    # Architecture and diffusion sampling shared by policy inference and training.
+    model:
+      _target_: navsim.agents.lagym.planning.model.config.PlanningModelConfig
+      context_tokens_per_stream: 16
+      context_encoder_type: average_pool
+      context_encoder_queries_per_camera: 64
+      context_encoder_depth: 2
+      diffusion_train_timesteps: 1000
+      diffusion_inference_steps: 8
+      inference_noise_scale: 1.0
+      diffusion_noise_seed: 0
+    training:
+      _target_: navsim.agents.lagym.planning.training.config.PlanningTrainingConfig
+      beta_trajectory: 8.0
+      lr: 0.0002
+      weight_decay: 0.01
+    # Shared rollout proxy objective; search-domain selection stays separate.
+    objective:
+      _target_: navsim.agents.lagym.planning.rollout.config.RolloutObjectiveConfig
+      reward_routing: soft
+      reward_threshold: 0.5
+      progress_weight: 5.0
+      ttc_weight: 5.0
+      comfort_weight: 2.0
+      progress_distance_threshold: 5.0
+      progress_target_scale: 1.0
+    search:
+      _target_: navsim.agents.lagym.planning.search.config.PlanningSearchConfig
+      # NAVSIM inference uses 5 x 3 candidates. RL group sizes live under grpo.
+      navsim:
+        _target_: navsim.agents.lagym.planning.search.config.NavsimSearchConfig
+        guidance:
+          _target_: navsim.agents.lagym.planning.search.config.NavsimLateralGuidanceConfig
+          enabled: true
+          waypoint_profile: linear
+          max_lateral_offset_m: 1.0
+          strength: 1.0
+          denoising_steps: 4
+          lateral_scales:
+          - 0.2
+          - 0.6
+        selection:
+          _target_: navsim.agents.lagym.planning.search.config.NavsimSelectionConfig
+          enabled: true
+          far_m: 42.0
+          spread_m: 0.12
+          near_cost: 0.225
+          margin: 0.0009
+          tracking_cost: 0.5
+          far_margin: 0.017
+        first_stage_candidates: 5
+        second_stage_candidates: 3
+        enabled: false
+        min_reward_improvement: 0.0
+      # HUGSIM uses a fixed distance6 first stage and an adaptive continuation.
+      hugsim:
+        _target_: navsim.agents.lagym.planning.search.config.HugSimSearchConfig
+        guidance:
+          _target_: navsim.agents.lagym.planning.search.config.HugSimGuidanceConfig
+          enabled: true
+          max_lateral_offset_m: 1.0
+          strength: 1.0
+        tail:
+          _target_: navsim.agents.lagym.planning.search.config.HugSimTailConfig
+          guidance_denoising_steps: 2
+          guidance_braking_rates_mps2:
+          - 0.0
+          - 0.5
+          guidance_optimization_steps: 32
+          guidance_optimization_device: cpu
+          guidance_step_size: 0.25
+          guidance_max_update_m: 0.15
+          guidance_reference_comfort_weight: 2.0
+          reuse_prefix_reward: false
+          cache_observations: false
+          cache_max_prefix_position_error_m: 0.25
+          search_score_tolerance: 0.02
+          search_max_prefix_position_error_m: 0.5
+          search_max_prefix_speed_error_mps: 1.0
+          search_max_prefix_heading_error_rad: 0.15
+        enabled: false
+        min_reward_improvement: 0.0
+
+  grpo:
+    _target_: navsim.agents.lagym.lagym_config.GRPOTrainingConfig
+    enabled: false
+    advantage_mode: tree
+    first_stage_group_size: 8
+    second_stage_group_size: 4
+    num_policy_updates: 4
+    advantage_epsilon: 1.0e-6
+    first_stage_weight: 1.0
+    second_stage_weight: 1.0
+    reference_kl_weight: 1.0e-2
+    gradient_clip_val: 1.0
+    diffusion_sampling_eta: 1.0
+    diffusion_initial_noise_scale: 1.0
+    diffusion_min_sampling_std: 1.0e-2
+    diffusion_min_logprob_std: 1.0e-1
+    diffusion_train_denoising_steps: 1
+    diffusion_denoising_discount: 1.0
+    diffusion_clip_epsilon: 1.0e-2
+    lr: 1.0e-5
+    weight_decay: 1.0e-4
+    warmup_steps: 0
+    total_steps: 10000
+    min_lr_ratio: 0.1
+
+checkpoint_path: null
+device: null

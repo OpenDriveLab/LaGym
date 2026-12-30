@@ -1,0 +1,48 @@
+# python
+*.pyc
+**/__pycache__/
+.pytest_cache/*
+.pydevproject
+
+# IDE
+.vscode/*
+
+# Pip
+*.egg-info
+
+# files
+*.log
+*.pkl
+*.jpg
+*.pcd
+docs
+
+# exp
+exp
+
+# data
+dataset
+!nuplan_pretrain/dataset/
+!nuplan_pretrain/dataset/manifest_driving_adapter_dataset.py
+download
+
+# lsf
+*.bsub
+
+# running scripts
+scripts_dev/*
+path.sh
+tests
+outputs
+
+# doc
+docs
+
+# Local development tools
+/.flake8
+/.isort.cfg
+/.pre-commit-config.yaml
+
+# Local LaGym checkpoints
+/ckpts/*.ckpt
+/ckpts/*.pth
